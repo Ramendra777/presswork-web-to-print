@@ -8,15 +8,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT u.*,
-        (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count
-       FROM users u
-       ORDER BY u.created_at DESC`
-    )
-    .all() as Record<string, unknown>[];
+  const db = await getDb();
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT u.*,
+      (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count
+     FROM users u
+     ORDER BY u.created_at DESC`
+  );
 
   const users = rows.map((r) => ({
     ...mapUserRow(r),
@@ -43,15 +41,17 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "userId required." }, { status: 400 });
   }
 
-  const db = getDb();
-  const target = db
-    .prepare("SELECT * FROM users WHERE id = ?")
-    .get(userId) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const target = await db.get<Record<string, unknown>>(
+    "SELECT * FROM users WHERE id = ?",
+    userId
+  );
   if (!target) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
   }
 
-  db.prepare("UPDATE users SET status = ?, role = ? WHERE id = ?").run(
+  await db.run(
+    "UPDATE users SET status = ?, role = ? WHERE id = ?",
     status ?? String(target.status),
     role ?? String(target.role),
     userId

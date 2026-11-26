@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
+    "@supabase/supabase-js": "^2.119.2",
+    "@types/pg": "^8.23.1",
     "bcryptjs": "^3.0.2",
     "jose": "^6.0.8",
     "jszip": "^3.10.1",
@@ -19,6 +21,7 @@
     "next": "^15.3.2",
     "nodemailer": "^6.10.0",
     "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "stripe": "^17.7.0",

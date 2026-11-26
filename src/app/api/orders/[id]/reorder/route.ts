@@ -22,16 +22,18 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const sourceOrder = db
-    .prepare("SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1")
-    .get(id, user.id) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const sourceOrder = await db.get<Record<string, unknown>>(
+    "SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1",
+    id,
+    user.id
+  );
 
   if (!sourceOrder) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
 
-  const product = getProductByIdOrSlug(String(sourceOrder.product_id));
+  const product = await getProductByIdOrSlug(String(sourceOrder.product_id));
   if (!product) {
     return NextResponse.json({ error: "Product no longer available." }, { status: 404 });
   }
@@ -62,13 +64,12 @@ export async function POST(
     includeProofGuides: true,
   });
 
-  db.prepare(
+  await db.run(
     `INSERT INTO orders (
       id, order_number, user_id, organization_id, product_id, division_slug, product_name,
       pipeline_stage, config_json, pricing_json, design_json,
       payment_status, payment_provider, payment_intent_id, xero_invoice_id, xero_payload_json, notes, archived
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PROOF', ?, ?, ?, 'PAID', 'stripe_test', ?, ?, ?, ?, 0)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PROOF', ?, ?, ?, 'PAID', 'stripe_test', ?, ?, ?, ?, 0)`,
     newOrderId,
     newOrderNumber,
     user.id,
@@ -86,10 +87,9 @@ export async function POST(
   );
 
   const proofId = `prf-${crypto.randomUUID().slice(0, 10)}`;
-  db.prepare(
+  await db.run(
     `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, admin_note, created_by_user_id)
-     VALUES (?, ?, 1, 'PENDING_REVIEW', ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, 1, 'PENDING_REVIEW', ?, ?, ?, ?)`,
     proofId,
     newOrderId,
     proofSvg,

@@ -25,10 +25,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const db = getDb();
-    const existing = db
-      .prepare("SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1")
-      .get(parsed.data.email.trim());
+    const db = await getDb();
+    const existing = await db.get(
+      "SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1",
+      parsed.data.email.trim()
+    );
 
     if (existing) {
       return NextResponse.json(
@@ -41,10 +42,9 @@ export async function POST(req: NextRequest) {
     const hash = bcrypt.hashSync(parsed.data.password, 10);
 
     // Public registration always creates 'customer' role; admin escalation is disallowed
-    db.prepare(
+    await db.run(
       `INSERT INTO users (id, email, password_hash, full_name, company_name, vat_number, phone, role, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'customer', 'ACTIVE')`
-    ).run(
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'customer', 'ACTIVE')`,
       id,
       parsed.data.email.trim().toLowerCase(),
       hash,
@@ -54,9 +54,10 @@ export async function POST(req: NextRequest) {
       parsed.data.phone.trim()
     );
 
-    const row = db
-      .prepare("SELECT * FROM users WHERE id = ?")
-      .get(id) as Record<string, unknown>;
+    const row = (await db.get<Record<string, unknown>>(
+      "SELECT * FROM users WHERE id = ?",
+      id
+    ))!;
     const user = mapUserRow(row);
 
     const token = await signSessionToken({

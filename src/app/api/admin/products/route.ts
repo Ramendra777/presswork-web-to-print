@@ -10,8 +10,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
   return NextResponse.json({
-    divisions: listDivisions(true),
-    products: listProducts(undefined, true),
+    divisions: await listDivisions(true),
+    products: await listProducts(undefined, true),
   });
 }
 
@@ -60,17 +60,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
 
   if (parsed.data.kind === "division") {
     const id = `div-${crypto.randomUUID().slice(0, 8)}`;
-    const maxOrder = (
-      db.prepare("SELECT MAX(sort_order) as m FROM divisions").get() as { m: number | null }
-    )?.m ?? 6;
-    db.prepare(
+    const maxOrder = Number(
+      (await db.get<{ m: number | null }>("SELECT MAX(sort_order) as m FROM divisions"))?.m ?? 6
+    );
+    await db.run(
       `INSERT INTO divisions (id, slug, name, tagline, description, sort_order, accent_badge, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
-    ).run(
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
       id,
       parsed.data.slug.trim().toLowerCase(),
       parsed.data.name.trim(),
@@ -123,14 +122,13 @@ export async function POST(req: NextRequest) {
     },
   ];
 
-  db.prepare(
+  await db.run(
     `INSERT INTO products (
       id, division_id, slug, name, summary, base_setup_fee, rate_per_cm2, unit_base_cost,
       min_width_mm, max_width_mm, min_height_mm, max_height_mm, default_width_mm, default_height_mm,
       safe_margin_mm, bleed_mm, dpi, supports_csv_merge,
       materials_json, orientations_json, volume_tiers_json, placeholders_json, preset_sizes_json, specs_json, active
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 4, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 4, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     id,
     d.divisionId,
     d.slug.trim().toLowerCase(),
@@ -184,17 +182,17 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "productId required" }, { status: 400 });
   }
 
-  const db = getDb();
-  const current = db
-    .prepare("SELECT * FROM products WHERE id = ?")
-    .get(productId) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const current = await db.get<Record<string, unknown>>(
+    "SELECT * FROM products WHERE id = ?",
+    productId
+  );
   if (!current) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 });
   }
 
-  db.prepare(
-    `UPDATE products SET base_setup_fee = ?, rate_per_cm2 = ?, unit_base_cost = ?, active = ? WHERE id = ?`
-  ).run(
+  await db.run(
+    `UPDATE products SET base_setup_fee = ?, rate_per_cm2 = ?, unit_base_cost = ?, active = ? WHERE id = ?`,
     baseSetupFee ?? Number(current.base_setup_fee),
     ratePerCm2 ?? Number(current.rate_per_cm2),
     unitBaseCost ?? Number(current.unit_base_cost),

@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid configuration parameters." }, { status: 400 });
     }
 
-    const product = getProductByIdOrSlug(parsed.data.productId);
+    const product = await getProductByIdOrSlug(parsed.data.productId);
     if (!product) {
       return NextResponse.json({ error: "Product not found." }, { status: 404 });
     }

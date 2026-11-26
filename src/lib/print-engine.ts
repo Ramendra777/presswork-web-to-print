@@ -1,10 +1,10 @@
-import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { Resvg } from "@resvg/resvg-js";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import JSZip from "jszip";
 import { getDb } from "@/db";
+import { saveStorageFile } from "@/lib/storage";
 import { computeFittedFontSizePt, getPrintArea } from "@/lib/fitting";
 import { CanvasElement, DesignPayload, Product, ProductConfig } from "@/types";
 
@@ -289,21 +289,21 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
     rowLabel: string;
   }>;
 }> {
-  const db = getDb();
+  const db = await getDb();
 
-  const orderRow = db
-    .prepare("SELECT * FROM orders WHERE id = ? LIMIT 1")
-    .get(orderId) as Record<string, unknown> | undefined;
+  const orderRow = await db.get<Record<string, unknown>>(
+    "SELECT * FROM orders WHERE id = ? LIMIT 1",
+    orderId
+  );
   if (!orderRow) {
     throw new Error("Order not found");
   }
 
   // Enforce Approval Gate: latest proof MUST be APPROVED
-  const latestProof = db
-    .prepare(
-      "SELECT * FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1"
-    )
-    .get(orderId) as Record<string, unknown> | undefined;
+  const latestProof = await db.get<Record<string, unknown>>(
+    "SELECT * FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1",
+    orderId
+  );
 
   if (!latestProof || latestProof.status !== "APPROVED") {
     throw new Error(
@@ -311,13 +311,12 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
     );
   }
 
-  const productRow = db
-    .prepare(
-      `SELECT p.*, d.slug AS division_slug, d.name AS division_name
-       FROM products p JOIN divisions d ON d.id = p.division_id
-       WHERE p.id = ? LIMIT 1`
-    )
-    .get(String(orderRow.product_id)) as Record<string, unknown> | undefined;
+  const productRow = await db.get<Record<string, unknown>>(
+    `SELECT p.*, d.slug AS division_slug, d.name AS division_name
+     FROM products p JOIN divisions d ON d.id = p.division_id
+     WHERE p.id = ? LIMIT 1`,
+    String(orderRow.product_id)
+  );
   if (!productRow) {
     throw new Error("Product definition not found");
   }
@@ -365,11 +364,8 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
     .replace(/-/g, "");
   const basePrefix = `${orderNumber}_${productTypeToken}_${dateToken}`;
 
-  const orderStorageDir = path.join(process.cwd(), "storage", "orders", orderNumber);
-  fs.mkdirSync(orderStorageDir, { recursive: true });
-
   // Clean previous print_files for this order before regenerating for the newly approved proof
-  db.prepare("DELETE FROM print_files WHERE order_id = ?").run(orderId);
+  await db.run("DELETE FROM print_files WHERE order_id = ?", orderId);
 
   const totalW = config.widthMm + product.bleedMm * 2;
   const totalH = config.heightMm + product.bleedMm * 2;
@@ -385,21 +381,26 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
     rowLabel: string;
   }> = [];
 
-  const persistFile = (
+  const persistFile = async (
     fileName: string,
     buf: Buffer,
     fileType: "PDF" | "PNG" | "CSV_ROW_PDF" | "CSV_ROW_PNG" | "BUNDLE_ZIP",
     rowIndex: number | null = null,
     rowLabel = ""
   ) => {
-    const absPath = path.join(orderStorageDir, fileName);
-    fs.writeFileSync(absPath, buf);
-    const relativePath = path.join("storage", "orders", orderNumber, fileName);
+    const relativePath = path.posix.join("storage", "orders", orderNumber, fileName);
+    const contentType = fileName.endsWith(".pdf")
+      ? "application/pdf"
+      : fileName.endsWith(".zip")
+      ? "application/zip"
+      : "image/png";
+
+    await saveStorageFile(relativePath, buf, contentType);
+
     const id = crypto.randomUUID();
-    db.prepare(
+    await db.run(
       `INSERT INTO print_files (id, order_id, proof_id, file_type, row_index, row_label, file_name, relative_path, file_size_bytes, dpi, bleed_mm)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       orderId,
       String(latestProof.id),
@@ -444,8 +445,8 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
     dpi: product.dpi,
   });
 
-  persistFile(`${basePrefix}_Master.png`, masterPng, "PNG");
-  persistFile(`${basePrefix}_Master.pdf`, masterPdf, "PDF");
+  await persistFile(`${basePrefix}_Master.png`, masterPng, "PNG");
+  await persistFile(`${basePrefix}_Master.pdf`, masterPdf, "PDF");
 
   // 2. CSV Variable-Data Merge (one artwork file per row for race numbers & bulk jobs)
   const csvRows = design.csvData?.rows ?? [];
@@ -478,14 +479,14 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
       rowLabel: `${rowPadded}-${rowToken}`,
     });
 
-    persistFile(
+    await persistFile(
       `${basePrefix}_Row${rowPadded}_${rowToken}.png`,
       rowPng,
       "CSV_ROW_PNG",
       i + 1,
       String(primaryVal)
     );
-    persistFile(
+    await persistFile(
       `${basePrefix}_Row${rowPadded}_${rowToken}.pdf`,
       rowPdf,
       "CSV_ROW_PDF",
@@ -496,7 +497,7 @@ export async function generateApprovedOrderPrintFiles(orderId: string): Promise<
 
   // 3. Combined Production ZIP Bundle
   const zipBuffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
-  persistFile(`${basePrefix}_ProductionBundle.zip`, zipBuffer, "BUNDLE_ZIP");
+  await persistFile(`${basePrefix}_ProductionBundle.zip`, zipBuffer, "BUNDLE_ZIP");
 
   return {
     generatedCount: createdFiles.length,

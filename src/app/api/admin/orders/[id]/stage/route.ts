@@ -28,14 +28,13 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid stage update." }, { status: 400 });
   }
 
-  const db = getDb();
-  const order = db
-    .prepare(
-      `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
-       FROM orders o JOIN users u ON u.id = o.user_id
-       WHERE o.id = ? LIMIT 1`
-    )
-    .get(id) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const order = await db.get<Record<string, unknown>>(
+    `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
+     FROM orders o JOIN users u ON u.id = o.user_id
+     WHERE o.id = ? LIMIT 1`,
+    id
+  );
 
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
@@ -46,11 +45,10 @@ export async function PATCH(
     parsed.data.pipelineStage === "PRODUCTION" ||
     parsed.data.pipelineStage === "COMPLETED"
   ) {
-    const latestProof = db
-      .prepare(
-        "SELECT status FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1"
-      )
-      .get(id) as { status: string } | undefined;
+    const latestProof = await db.get<{ status: string }>(
+      "SELECT status FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1",
+      id
+    );
 
     if (!latestProof || latestProof.status !== "APPROVED") {
       return NextResponse.json(
@@ -73,9 +71,13 @@ export async function PATCH(
   const nextNotes =
     parsed.data.notes !== undefined ? parsed.data.notes : String(order.notes);
 
-  db.prepare(
-    `UPDATE orders SET pipeline_stage = ?, archived = ?, notes = ?, updated_at = datetime('now') WHERE id = ?`
-  ).run(nextStage, nextArchived, nextNotes, id);
+  await db.run(
+    `UPDATE orders SET pipeline_stage = ?, archived = ?, notes = ?, updated_at = datetime('now') WHERE id = ?`,
+    nextStage,
+    nextArchived,
+    nextNotes,
+    id
+  );
 
   if (parsed.data.pipelineStage && parsed.data.pipelineStage !== order.pipeline_stage) {
     const isCompleted = nextStage === "COMPLETED";

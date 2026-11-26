@@ -50,11 +50,10 @@ export async function sendNotificationEmail(input: SendEmailInput): Promise<void
     }
   }
 
-  const db = getDb();
-  db.prepare(
+  const db = await getDb();
+  await db.run(
     `INSERT INTO email_logs (id, recipient_email, recipient_name, subject, body_text, event_type, order_id, delivery_status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     crypto.randomUUID(),
     input.recipientEmail,
     input.recipientName,

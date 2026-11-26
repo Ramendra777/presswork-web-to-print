@@ -12,17 +12,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT sd.*, p.name AS product_name, p.slug AS product_slug, d.slug AS division_slug
-       FROM saved_designs sd
-       JOIN products p ON p.id = sd.product_id
-       JOIN divisions d ON d.id = p.division_id
-       WHERE sd.user_id = ?
-       ORDER BY sd.updated_at DESC`
-    )
-    .all(user.id) as Record<string, unknown>[];
+  const db = await getDb();
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT sd.*, p.name AS product_name, p.slug AS product_slug, d.slug AS division_slug
+     FROM saved_designs sd
+     JOIN products p ON p.id = sd.product_id
+     JOIN divisions d ON d.id = p.division_id
+     WHERE sd.user_id = ?
+     ORDER BY sd.updated_at DESC`,
+    user.id
+  );
 
   const designs = rows.map((r) => ({
     id: String(r.id),
@@ -69,7 +68,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid design payload." }, { status: 400 });
   }
 
-  const product = getProductByIdOrSlug(parsed.data.productId);
+  const product = await getProductByIdOrSlug(parsed.data.productId);
   if (!product) {
     return NextResponse.json({ error: "Product not found." }, { status: 404 });
   }
@@ -88,17 +87,18 @@ export async function POST(req: NextRequest) {
     includeProofGuides: false,
   });
 
-  const db = getDb();
+  const db = await getDb();
   if (parsed.data.id) {
-    const existing = db
-      .prepare("SELECT id FROM saved_designs WHERE id = ? AND user_id = ?")
-      .get(parsed.data.id, user.id);
+    const existing = await db.get(
+      "SELECT id FROM saved_designs WHERE id = ? AND user_id = ?",
+      parsed.data.id,
+      user.id
+    );
     if (existing) {
-      db.prepare(
+      await db.run(
         `UPDATE saved_designs
          SET name = ?, config_json = ?, design_json = ?, readiness_score = ?, thumbnail_svg = ?, updated_at = datetime('now')
-         WHERE id = ? AND user_id = ?`
-      ).run(
+         WHERE id = ? AND user_id = ?`,
         parsed.data.name.trim(),
         JSON.stringify(parsed.data.config),
         JSON.stringify(parsed.data.design),
@@ -112,10 +112,9 @@ export async function POST(req: NextRequest) {
   }
 
   const id = `dsn-${crypto.randomUUID().slice(0, 12)}`;
-  db.prepare(
+  await db.run(
     `INSERT INTO saved_designs (id, user_id, product_id, name, config_json, design_json, readiness_score, thumbnail_svg)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     user.id,
     product.id,

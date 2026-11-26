@@ -4,17 +4,18 @@ import { getDb, listDivisions, listProducts } from "@/db";
 export async function GET(req: NextRequest) {
   try {
     const division = req.nextUrl.searchParams.get("division") || undefined;
-    const divisions = listDivisions(false);
-    const products = listProducts(division, false);
+    const divisions = await listDivisions(false);
+    const products = await listProducts(division, false);
 
-    const db = getDb();
+    const db = await getDb();
     const galleryRows = division
-      ? (db
-          .prepare("SELECT * FROM gallery_items WHERE division_slug = ? ORDER BY id ASC")
-          .all(division) as Record<string, unknown>[])
-      : (db
-          .prepare("SELECT * FROM gallery_items ORDER BY id ASC")
-          .all() as Record<string, unknown>[]);
+      ? await db.all<Record<string, unknown>>(
+          "SELECT * FROM gallery_items WHERE division_slug = ? ORDER BY id ASC",
+          division
+        )
+      : await db.all<Record<string, unknown>>(
+          "SELECT * FROM gallery_items ORDER BY id ASC"
+        );
 
     const gallery = galleryRows.map((g) => ({
       id: String(g.id),

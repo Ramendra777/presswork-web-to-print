@@ -11,11 +11,11 @@ export async function GET(req: NextRequest) {
   }
 
   const format = req.nextUrl.searchParams.get("format");
-  const db = getDb();
+  const db = await getDb();
 
-  const orders = db
-    .prepare("SELECT * FROM orders ORDER BY created_at DESC")
-    .all() as Record<string, unknown>[];
+  const orders = await db.all<Record<string, unknown>>(
+    "SELECT * FROM orders ORDER BY created_at DESC"
+  );
 
   if (format === "xero-csv") {
     const payloads = orders.map(
@@ -74,26 +74,23 @@ export async function GET(req: NextRequest) {
       (byDivision[div].revenueIncVat + pricing.totalIncVat).toFixed(2)
     );
 
-    const latestProof = db
-      .prepare(
-        "SELECT status FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1"
-      )
-      .get(String(o.id)) as { status: string } | undefined;
+    const latestProof = await db.get<{ status: string }>(
+      "SELECT status FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1",
+      String(o.id)
+    );
     if (latestProof?.status === "APPROVED") approvedJobs += 1;
   }
 
-  const emails = db
-    .prepare("SELECT * FROM email_logs ORDER BY created_at DESC LIMIT 40")
-    .all();
+  const emails = await db.all(
+    "SELECT * FROM email_logs ORDER BY created_at DESC LIMIT 40"
+  );
 
-  const recentApprovals = db
-    .prepare(
-      `SELECT al.*, o.order_number
-       FROM approval_logs al
-       JOIN orders o ON o.id = al.order_id
-       ORDER BY al.created_at DESC LIMIT 20`
-    )
-    .all();
+  const recentApprovals = await db.all(
+    `SELECT al.*, o.order_number
+     FROM approval_logs al
+     JOIN orders o ON o.id = al.order_id
+     ORDER BY al.created_at DESC LIMIT 20`
+  );
 
   return NextResponse.json({
     summary: {

@@ -16,9 +16,9 @@ import { xeroPayloadsToCsv } from "@/lib/xero";
 
 async function run() {
   console.log("1. Initializing DB & verifying seed...");
-  const db = getDb();
-  const divisions = listDivisions();
-  const products = listProducts();
+  const db = await getDb();
+  const divisions = await listDivisions();
+  const products = await listProducts();
   assert.equal(divisions.length, 6, "Must have 6 product divisions");
   assert.equal(products.length, 6, "Must have 6 parameter-driven products");
 
@@ -100,18 +100,16 @@ async function run() {
   assert.equal(pdfBytes.subarray(0, 4).toString("utf8"), "%PDF");
 
   console.log("6. Approving ORD-10041 & verifying 4-row CSV merge output...");
-  db.prepare("UPDATE proofs SET status = 'APPROVED' WHERE order_id = 'ord-10041'").run();
+  await db.run("UPDATE proofs SET status = 'APPROVED' WHERE order_id = 'ord-10041'");
   const csvResult = await generateApprovedOrderPrintFiles("ord-10041");
   // Master PNG + Master PDF + (4 rows * 2 files) + 1 ZIP = 11 files
   assert.equal(csvResult.generatedCount, 11, "Expected 11 files for 4-row CSV merge");
 
   console.log("7. Verifying invoice PDF & Xero CSV export...");
-  const ordRow = db
-    .prepare(
-      `SELECT o.*, u.full_name, u.email, u.company_name, u.vat_number
-       FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = 'ord-10038'`
-    )
-    .get() as Record<string, unknown>;
+  const ordRow = (await db.get<Record<string, unknown>>(
+    `SELECT o.*, u.full_name, u.email, u.company_name, u.vat_number
+     FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = 'ord-10038'`
+  ))!;
   const xeroPayload = JSON.parse(String(ordRow.xero_payload_json));
   const invPdf = await generateInvoicePdf({
     orderNumber: String(ordRow.order_number),

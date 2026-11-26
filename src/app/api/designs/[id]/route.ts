@@ -11,10 +11,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
-  const db = getDb();
-  const result = db
-    .prepare("DELETE FROM saved_designs WHERE id = ? AND user_id = ?")
-    .run(id, user.id);
+  const db = await getDb();
+  const result = await db.run(
+    "DELETE FROM saved_designs WHERE id = ? AND user_id = ?",
+    id,
+    user.id
+  );
 
   if (result.changes === 0) {
     return NextResponse.json({ error: "Design not found" }, { status: 404 });

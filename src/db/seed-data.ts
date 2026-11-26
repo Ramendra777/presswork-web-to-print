@@ -1,6 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
+import type { DbClient } from "./index";
 import {
   CanvasElement,
   DesignPayload,
@@ -22,6 +22,14 @@ const STANDARD_VOLUME_TIERS: VolumeTier[] = [
   { minQty: 500, discountPercent: 36, label: "Fleet 500+ (-36%)" },
   { minQty: 1000, discountPercent: 44, label: "Factory 1000+ (-44%)" },
 ];
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function renderSimpleProofSvg(
   widthMm: number,
@@ -49,17 +57,11 @@ function renderSimpleProofSvg(
   </svg>`;
 }
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-export function seedDatabaseIfEmpty(db: DatabaseSync): void {
-  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as { cnt: number };
-  if (countRow.cnt > 0) return;
+export async function seedDatabaseIfEmpty(db: DbClient): Promise<void> {
+  const countRow = await db.get<{ cnt: number | string }>(
+    "SELECT COUNT(*) as cnt FROM users"
+  );
+  if (Number(countRow?.cnt ?? 0) > 0) return;
 
   const orgId = "org-trailcraft-01";
   const customer1Id = "usr-customer-maya";
@@ -69,16 +71,21 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
   const customerHash = bcrypt.hashSync("CustomerPass2026!", 10);
   const adminHash = bcrypt.hashSync("AdminPress2026!", 10);
 
-  db.prepare(
+  await db.run(
     `INSERT INTO organizations (id, name, billing_email, vat_number, xero_contact_id, credit_terms_days)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(orgId, "TrailCraft Enduro Events Ltd", "accounts@trailcraft.co.uk", "GB384910244", "XERO-CNT-104", 14);
-
-  const insertUser = db.prepare(
-    `INSERT INTO users (id, email, password_hash, full_name, company_name, vat_number, phone, role, organization_id, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    orgId,
+    "TrailCraft Enduro Events Ltd",
+    "accounts@trailcraft.co.uk",
+    "GB384910244",
+    "XERO-CNT-104",
+    14
   );
-  insertUser.run(
+
+  const insertUserSql = `INSERT INTO users (id, email, password_hash, full_name, company_name, vat_number, phone, role, organization_id, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  await db.run(
+    insertUserSql,
     customer1Id,
     "maya.lin@trailcraft.co.uk",
     customerHash,
@@ -90,7 +97,8 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     orgId,
     "ACTIVE"
   );
-  insertUser.run(
+  await db.run(
+    insertUserSql,
     customer2Id,
     "alex.reed@northshorelabels.co.uk",
     customerHash,
@@ -102,7 +110,8 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     null,
     "ACTIVE"
   );
-  insertUser.run(
+  await db.run(
+    insertUserSql,
     adminId,
     "admin@presswork.io",
     adminHash,
@@ -179,15 +188,21 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     },
   ];
 
-  const insertDiv = db.prepare(
-    `INSERT INTO divisions (id, slug, name, tagline, description, sort_order, accent_badge, active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
-  );
   for (const d of divisions) {
-    insertDiv.run(d.id, d.slug, d.name, d.tagline, d.description, d.sortOrder, d.accentBadge);
+    await db.run(
+      `INSERT INTO divisions (id, slug, name, tagline, description, sort_order, accent_badge, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      d.id,
+      d.slug,
+      d.name,
+      d.tagline,
+      d.description,
+      d.sortOrder,
+      d.accentBadge
+    );
   }
 
-  // 2. Parameter-Driven Products (one flexible model per product family — zero SKU bloat)
+  // 2. Parameter-Driven Products
   const productSeeds: Array<{
     id: string;
     divisionId: string;
@@ -847,17 +862,14 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     },
   ];
 
-  const insertProd = db.prepare(
-    `INSERT INTO products (
-      id, division_id, slug, name, summary, base_setup_fee, rate_per_cm2, unit_base_cost,
-      min_width_mm, max_width_mm, min_height_mm, max_height_mm, default_width_mm, default_height_mm,
-      safe_margin_mm, bleed_mm, dpi, supports_csv_merge,
-      materials_json, orientations_json, volume_tiers_json, placeholders_json, preset_sizes_json, specs_json, active
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-  );
-
   for (const p of productSeeds) {
-    insertProd.run(
+    await db.run(
+      `INSERT INTO products (
+        id, division_id, slug, name, summary, base_setup_fee, rate_per_cm2, unit_base_cost,
+        min_width_mm, max_width_mm, min_height_mm, max_height_mm, default_width_mm, default_height_mm,
+        safe_margin_mm, bleed_mm, dpi, supports_csv_merge,
+        materials_json, orientations_json, volume_tiers_json, placeholders_json, preset_sizes_json, specs_json, active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       p.id,
       p.divisionId,
       p.slug,
@@ -885,7 +897,7 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     );
   }
 
-  // 3. Work Gallery Items (one+ showcase per product family)
+  // 3. Work Gallery Items
   const galleryItems = [
     {
       id: "gal-01",
@@ -955,12 +967,10 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     },
   ];
 
-  const insertGal = db.prepare(
-    `INSERT INTO gallery_items (id, division_slug, title, client_label, dimensions_label, material_label, finish_label, dpi_bleed_label, svg_artwork, featured)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-  );
   for (const g of galleryItems) {
-    insertGal.run(
+    await db.run(
+      `INSERT INTO gallery_items (id, division_slug, title, client_label, dimensions_label, material_label, finish_label, dpi_bleed_label, svg_artwork, featured)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       g.id,
       g.divisionSlug,
       g.title,
@@ -973,64 +983,48 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     );
   }
 
-  // 4. Saved Designs + Sample Orders across Pipeline Stages
-  const raceProductRow = db
-    .prepare(
+  // 4. Sample Orders
+  const fetchProd = async (id: string): Promise<Product> => {
+    const r = (await db.get<Record<string, unknown>>(
       `SELECT p.*, d.slug AS division_slug, d.name AS division_name
        FROM products p JOIN divisions d ON d.id = p.division_id
-       WHERE p.id = 'prod-tyvek-bib'`
-    )
-    .get() as Record<string, unknown>;
+       WHERE p.id = ?`,
+      id
+    ))!;
+    return {
+      id: String(r.id),
+      divisionId: String(r.division_id),
+      divisionSlug: String(r.division_slug),
+      divisionName: String(r.division_name),
+      slug: String(r.slug),
+      name: String(r.name),
+      summary: String(r.summary),
+      baseSetupFee: Number(r.base_setup_fee),
+      ratePerCm2: Number(r.rate_per_cm2),
+      unitBaseCost: Number(r.unit_base_cost),
+      minWidthMm: Number(r.min_width_mm),
+      maxWidthMm: Number(r.max_width_mm),
+      minHeightMm: Number(r.min_height_mm),
+      maxHeightMm: Number(r.max_height_mm),
+      defaultWidthMm: Number(r.default_width_mm),
+      defaultHeightMm: Number(r.default_height_mm),
+      safeMarginMm: Number(r.safe_margin_mm),
+      bleedMm: Number(r.bleed_mm),
+      dpi: Number(r.dpi),
+      supportsCsvMerge: Boolean(r.supports_csv_merge),
+      materials: JSON.parse(String(r.materials_json)),
+      orientations: JSON.parse(String(r.orientations_json)),
+      volumeTiers: JSON.parse(String(r.volume_tiers_json)),
+      placeholders: JSON.parse(String(r.placeholders_json)),
+      presetSizes: JSON.parse(String(r.preset_sizes_json)),
+      specs: JSON.parse(String(r.specs_json)),
+      active: Boolean(r.active),
+    };
+  };
 
-  const mtbProductRow = db
-    .prepare(
-      `SELECT p.*, d.slug AS division_slug, d.name AS division_name
-       FROM products p JOIN divisions d ON d.id = p.division_id
-       WHERE p.id = 'prod-mtb-plate'`
-    )
-    .get() as Record<string, unknown>;
-
-  const labelProductRow = db
-    .prepare(
-      `SELECT p.*, d.slug AS division_slug, d.name AS division_name
-       FROM products p JOIN divisions d ON d.id = p.division_id
-       WHERE p.id = 'prod-vinyl-label'`
-    )
-    .get() as Record<string, unknown>;
-
-  const toProduct = (r: Record<string, unknown>): Product => ({
-    id: String(r.id),
-    divisionId: String(r.division_id),
-    divisionSlug: String(r.division_slug),
-    divisionName: String(r.division_name),
-    slug: String(r.slug),
-    name: String(r.name),
-    summary: String(r.summary),
-    baseSetupFee: Number(r.base_setup_fee),
-    ratePerCm2: Number(r.rate_per_cm2),
-    unitBaseCost: Number(r.unit_base_cost),
-    minWidthMm: Number(r.min_width_mm),
-    maxWidthMm: Number(r.max_width_mm),
-    minHeightMm: Number(r.min_height_mm),
-    maxHeightMm: Number(r.max_height_mm),
-    defaultWidthMm: Number(r.default_width_mm),
-    defaultHeightMm: Number(r.default_height_mm),
-    safeMarginMm: Number(r.safe_margin_mm),
-    bleedMm: Number(r.bleed_mm),
-    dpi: Number(r.dpi),
-    supportsCsvMerge: Boolean(r.supports_csv_merge),
-    materials: JSON.parse(String(r.materials_json)),
-    orientations: JSON.parse(String(r.orientations_json)),
-    volumeTiers: JSON.parse(String(r.volume_tiers_json)),
-    placeholders: JSON.parse(String(r.placeholders_json)),
-    presetSizes: JSON.parse(String(r.preset_sizes_json)),
-    specs: JSON.parse(String(r.specs_json)),
-    active: Boolean(r.active),
-  });
-
-  const raceProd = toProduct(raceProductRow);
-  const mtbProd = toProduct(mtbProductRow);
-  const labelProd = toProduct(labelProductRow);
+  const raceProd = await fetchProd("prod-tyvek-bib");
+  const mtbProd = await fetchProd("prod-mtb-plate");
+  const labelProd = await fetchProd("prod-vinyl-label");
 
   const buildElements = (p: Product, w: number, h: number): CanvasElement[] => {
     const area = getPrintArea(w, h, p.safeMarginMm);
@@ -1057,7 +1051,7 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     }));
   };
 
-  // Seed Order 1 (Maya — Active Proof PENDING_REVIEW v1 with CSV merge ready)
+  // Order 1 (Maya — Active Proof PENDING_REVIEW v1)
   const ord1Config: ProductConfig = {
     productId: raceProd.id,
     widthMm: 210,
@@ -1095,10 +1089,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
   });
   const ord1Svg = renderSimpleProofSvg(210, 148, 3, "#FAF9F6", ord1Design.elements);
 
-  db.prepare(
+  await db.run(
     `INSERT INTO saved_designs (id, user_id, product_id, name, config_json, design_json, readiness_score, thumbnail_svg)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     "dsn-maya-gravel",
     customer1Id,
     raceProd.id,
@@ -1109,10 +1102,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     ord1Svg
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO orders (id, order_number, user_id, organization_id, product_id, division_slug, product_name, pipeline_stage, config_json, pricing_json, design_json, payment_status, payment_provider, payment_intent_id, xero_invoice_id, xero_payload_json, notes, archived)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     "ord-10041",
     "ORD-10041",
     customer1Id,
@@ -1132,10 +1124,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     "CSV batch merge attached (4 preview rows, 150 total run). Awaiting customer proof v1 sign-off."
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, admin_note, created_by_user_id)
-     VALUES (?, ?, 1, 'PENDING_REVIEW', ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, 1, 'PENDING_REVIEW', ?, ?, ?, ?)`,
     "prf-10041-v1",
     "ord-10041",
     ord1Svg,
@@ -1144,7 +1135,7 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     adminId
   );
 
-  // Seed Order 2 (Maya — Approved v2 & in PRODUCTION stage)
+  // Order 2 (Maya — Approved v2 & PRODUCTION)
   const ord2Config: ProductConfig = {
     productId: mtbProd.id,
     widthMm: 195,
@@ -1172,10 +1163,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
   });
   const ord2Svg = renderSimpleProofSvg(195, 175, 3, "#FAF9F6", ord2Design.elements);
 
-  db.prepare(
+  await db.run(
     `INSERT INTO saved_designs (id, user_id, product_id, name, config_json, design_json, readiness_score, thumbnail_svg)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     "dsn-maya-mtb",
     customer1Id,
     mtbProd.id,
@@ -1186,10 +1176,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     ord2Svg
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO orders (id, order_number, user_id, organization_id, product_id, division_slug, product_name, pipeline_stage, config_json, pricing_json, design_json, payment_status, payment_provider, payment_intent_id, xero_invoice_id, xero_payload_json, notes, archived)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     "ord-10038",
     "ORD-10038",
     customer1Id,
@@ -1209,10 +1198,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     "Proof v2 approved by customer. Print files unlocked on flatbed UV queue."
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, customer_feedback, admin_note, created_by_user_id)
-     VALUES (?, ?, 1, 'SUPERSEDED', ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, 1, 'SUPERSEDED', ?, ?, ?, ?, ?)`,
     "prf-10038-v1",
     "ord-10038",
     ord2Svg,
@@ -1222,10 +1210,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     adminId
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, customer_feedback, admin_note, created_by_user_id)
-     VALUES (?, ?, 2, 'APPROVED', ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, 2, 'APPROVED', ?, ?, ?, ?, ?)`,
     "prf-10038-v2",
     "ord-10038",
     ord2Svg,
@@ -1235,10 +1222,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     adminId
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO approval_logs (id, order_id, proof_id, version_number, action, actor_user_id, actor_name, actor_email, comment, ip_address)
-     VALUES (?, ?, ?, 1, 'CHANGES_REQUESTED', ?, ?, ?, ?, '10.0.4.12')`
-  ).run(
+     VALUES (?, ?, ?, 1, 'CHANGES_REQUESTED', ?, ?, ?, ?, '10.0.4.12')`,
     crypto.randomUUID(),
     "ord-10038",
     "prf-10038-v1",
@@ -1248,10 +1234,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     "Increase plate number weight for muddy visibility."
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO approval_logs (id, order_id, proof_id, version_number, action, actor_user_id, actor_name, actor_email, comment, ip_address)
-     VALUES (?, ?, ?, 2, 'APPROVED', ?, ?, ?, ?, '10.0.4.12')`
-  ).run(
+     VALUES (?, ?, ?, 2, 'APPROVED', ?, ?, ?, ?, '10.0.4.12')`,
     crypto.randomUUID(),
     "ord-10038",
     "prf-10038-v2",
@@ -1261,7 +1246,7 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     "Looks razor sharp — approved for print."
   );
 
-  // Seed Order 3 (Alex Reed — COMPLETED & Archived, ensures strict multi-customer isolation testing)
+  // Order 3 (Alex Reed — COMPLETED & Archived)
   const ord3Config: ProductConfig = {
     productId: labelProd.id,
     widthMm: 90,
@@ -1288,10 +1273,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
   });
   const ord3Svg = renderSimpleProofSvg(90, 55, 3, "#FAF9F6", ord3Design.elements);
 
-  db.prepare(
+  await db.run(
     `INSERT INTO orders (id, order_number, user_id, organization_id, product_id, division_slug, product_name, pipeline_stage, config_json, pricing_json, design_json, payment_status, payment_provider, payment_intent_id, xero_invoice_id, xero_payload_json, notes, archived)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     "ord-10029",
     "ORD-10029",
     customer2Id,
@@ -1311,10 +1295,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     "Dispatched via DPD Next-Day. Archived for repeat roastery runs."
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, customer_feedback, admin_note, created_by_user_id)
-     VALUES (?, ?, 1, 'APPROVED', ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, 1, 'APPROVED', ?, ?, ?, ?, ?)`,
     "prf-10029-v1",
     "ord-10029",
     ord3Svg,
@@ -1324,10 +1307,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     adminId
   );
 
-  db.prepare(
+  await db.run(
     `INSERT INTO approval_logs (id, order_id, proof_id, version_number, action, actor_user_id, actor_name, actor_email, comment, ip_address)
-     VALUES (?, ?, ?, 1, 'APPROVED', ?, ?, ?, ?, '10.0.8.21')`
-  ).run(
+     VALUES (?, ?, ?, 1, 'APPROVED', ?, ?, ?, ?, '10.0.8.21')`,
     crypto.randomUUID(),
     "ord-10029",
     "prf-10029-v1",
@@ -1337,11 +1319,9 @@ export function seedDatabaseIfEmpty(db: DatabaseSync): void {
     "Approved for roll print."
   );
 
-  // Seed initial email notification records
-  db.prepare(
+  await db.run(
     `INSERT INTO email_logs (id, recipient_email, recipient_name, subject, body_text, event_type, order_id, delivery_status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     crypto.randomUUID(),
     "maya.lin@trailcraft.co.uk",
     "Maya Lin",

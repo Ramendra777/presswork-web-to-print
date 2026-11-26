@@ -24,10 +24,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const db = getDb();
-    const row = db
-      .prepare("SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1")
-      .get(parsed.data.email.trim()) as Record<string, unknown> | undefined;
+    const db = await getDb();
+    const row = await db.get<Record<string, unknown>>(
+      "SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1",
+      parsed.data.email.trim()
+    );
 
     if (!row || !bcrypt.compareSync(parsed.data.password, String(row.password_hash))) {
       return NextResponse.json(

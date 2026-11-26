@@ -16,20 +16,18 @@ export async function GET(
   }
 
   const { id: orderId } = await context.params;
-  const db = getDb();
+  const db = await getDb();
 
-  const latestProof = db
-    .prepare(
-      "SELECT id, version_number, status FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1"
-    )
-    .get(orderId) as Record<string, unknown> | undefined;
+  const latestProof = await db.get<Record<string, unknown>>(
+    "SELECT id, version_number, status FROM proofs WHERE order_id = ? ORDER BY version_number DESC LIMIT 1",
+    orderId
+  );
 
   const unlocked = latestProof?.status === "APPROVED";
-  const files = db
-    .prepare(
-      "SELECT id, file_type, row_index, row_label, file_name, relative_path, file_size_bytes, dpi, bleed_mm, created_at FROM print_files WHERE order_id = ? ORDER BY file_type ASC, row_index ASC"
-    )
-    .all(orderId);
+  const files = await db.all(
+    "SELECT id, file_type, row_index, row_label, file_name, relative_path, file_size_bytes, dpi, bleed_mm, created_at FROM print_files WHERE order_id = ? ORDER BY file_type ASC, row_index ASC",
+    orderId
+  );
 
   return NextResponse.json({
     unlocked,

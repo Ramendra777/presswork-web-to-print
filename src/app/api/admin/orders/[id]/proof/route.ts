@@ -28,31 +28,29 @@ export async function POST(
     return NextResponse.json({ error: "Please include a pre-press note." }, { status: 400 });
   }
 
-  const db = getDb();
-  const order = db
-    .prepare(
-      `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
-       FROM orders o JOIN users u ON u.id = o.user_id
-       WHERE o.id = ? LIMIT 1`
-    )
-    .get(orderId) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const order = await db.get<Record<string, unknown>>(
+    `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
+     FROM orders o JOIN users u ON u.id = o.user_id
+     WHERE o.id = ? LIMIT 1`,
+    orderId
+  );
 
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
 
-  const product = getProductByIdOrSlug(String(order.product_id));
+  const product = await getProductByIdOrSlug(String(order.product_id));
   if (!product) {
     return NextResponse.json({ error: "Product not found." }, { status: 404 });
   }
 
-  const latest = db
-    .prepare(
-      "SELECT MAX(version_number) as maxVer FROM proofs WHERE order_id = ?"
-    )
-    .get(orderId) as { maxVer: number | null };
+  const latest = await db.get<{ maxVer: number | null }>(
+    "SELECT MAX(version_number) as maxVer FROM proofs WHERE order_id = ?",
+    orderId
+  );
 
-  const nextVersion = (latest?.maxVer ?? 0) + 1;
+  const nextVersion = Number(latest?.maxVer ?? 0) + 1;
   const config: ProductConfig = JSON.parse(String(order.config_json));
   const design: DesignPayload = parsed.data.design
     ? (parsed.data.design as DesignPayload)
@@ -66,15 +64,15 @@ export async function POST(
     includeProofGuides: true,
   });
 
-  db.prepare(
-    `UPDATE proofs SET status = 'SUPERSEDED' WHERE order_id = ? AND status IN ('PENDING_REVIEW', 'CHANGES_REQUESTED', 'APPROVED')`
-  ).run(orderId);
+  await db.run(
+    `UPDATE proofs SET status = 'SUPERSEDED' WHERE order_id = ? AND status IN ('PENDING_REVIEW', 'CHANGES_REQUESTED', 'APPROVED')`,
+    orderId
+  );
 
   const proofId = `prf-${crypto.randomUUID().slice(0, 10)}`;
-  db.prepare(
+  await db.run(
     `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, admin_note, created_by_user_id)
-     VALUES (?, ?, ?, 'PENDING_REVIEW', ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, 'PENDING_REVIEW', ?, ?, ?, ?)`,
     proofId,
     orderId,
     nextVersion,
@@ -84,9 +82,11 @@ export async function POST(
     user.id
   );
 
-  db.prepare(
-    `UPDATE orders SET design_json = ?, pipeline_stage = 'PROOF', updated_at = datetime('now') WHERE id = ?`
-  ).run(JSON.stringify(design), orderId);
+  await db.run(
+    `UPDATE orders SET design_json = ?, pipeline_stage = 'PROOF', updated_at = datetime('now') WHERE id = ?`,
+    JSON.stringify(design),
+    orderId
+  );
 
   await sendNotificationEmail({
     recipientEmail: String(order.customer_email),

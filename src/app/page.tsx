@@ -3,13 +3,13 @@ import { StorefrontClient } from "@/components/storefront/StorefrontClient";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const divisions = listDivisions(false);
-  const products = listProducts(undefined, false);
-  const db = getDb();
-  const galleryRows = db
-    .prepare("SELECT * FROM gallery_items ORDER BY id ASC")
-    .all() as Record<string, unknown>[];
+export default async function HomePage() {
+  const divisions = await listDivisions(false);
+  const products = await listProducts(undefined, false);
+  const db = await getDb();
+  const galleryRows = await db.all<Record<string, unknown>>(
+    "SELECT * FROM gallery_items ORDER BY id ASC"
+  );
 
   const gallery = galleryRows.map((g) => ({
     id: String(g.id),

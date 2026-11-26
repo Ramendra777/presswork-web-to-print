@@ -13,15 +13,14 @@ export async function GET(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT o.*, u.full_name, u.email, u.company_name, u.vat_number
-       FROM orders o
-       JOIN users u ON u.id = o.user_id
-       WHERE o.id = ? LIMIT 1`
-    )
-    .get(id) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const row = await db.get<Record<string, unknown>>(
+    `SELECT o.*, u.full_name, u.email, u.company_name, u.vat_number
+     FROM orders o
+     JOIN users u ON u.id = o.user_id
+     WHERE o.id = ? LIMIT 1`,
+    id
+  );
 
   if (!row) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });

@@ -2,7 +2,7 @@
 -- Run in a fresh Supabase project SQL editor to deploy with PostgreSQL + RLS.
 
 CREATE TABLE IF NOT EXISTS organizations (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   name TEXT NOT NULL,
   billing_email TEXT NOT NULL,
   vat_number TEXT DEFAULT '',
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS organizations (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   full_name TEXT NOT NULL,
@@ -20,26 +20,26 @@ CREATE TABLE IF NOT EXISTS users (
   vat_number TEXT DEFAULT '',
   phone TEXT DEFAULT '',
   role TEXT NOT NULL CHECK (role IN ('customer', 'admin')) DEFAULT 'customer',
-  organization_id UUID REFERENCES organizations(id) ON DELETE SET NULL,
+  organization_id TEXT REFERENCES organizations(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'ACTIVE',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS divisions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   tagline TEXT NOT NULL,
   description TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   accent_badge TEXT NOT NULL DEFAULT 'PROD',
-  active BOOLEAN NOT NULL DEFAULT TRUE,
+  active INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS products (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  division_id UUID NOT NULL REFERENCES divisions(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  division_id TEXT NOT NULL REFERENCES divisions(id) ON DELETE CASCADE,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   summary TEXT NOT NULL,
@@ -55,21 +55,21 @@ CREATE TABLE IF NOT EXISTS products (
   safe_margin_mm NUMERIC(6, 2) NOT NULL DEFAULT 4.0,
   bleed_mm NUMERIC(6, 2) NOT NULL DEFAULT 3.0,
   dpi INTEGER NOT NULL DEFAULT 300,
-  supports_csv_merge BOOLEAN NOT NULL DEFAULT FALSE,
+  supports_csv_merge INTEGER NOT NULL DEFAULT 0,
   materials_json JSONB NOT NULL,
   orientations_json JSONB NOT NULL,
   volume_tiers_json JSONB NOT NULL,
   placeholders_json JSONB NOT NULL,
   preset_sizes_json JSONB NOT NULL,
   specs_json JSONB NOT NULL,
-  active BOOLEAN NOT NULL DEFAULT TRUE,
+  active INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS saved_designs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   config_json JSONB NOT NULL,
   design_json JSONB NOT NULL,
@@ -80,11 +80,11 @@ CREATE TABLE IF NOT EXISTS saved_designs (
 );
 
 CREATE TABLE IF NOT EXISTS orders (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   order_number TEXT NOT NULL UNIQUE,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  organization_id UUID REFERENCES organizations(id) ON DELETE SET NULL,
-  product_id UUID NOT NULL REFERENCES products(id),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT REFERENCES organizations(id) ON DELETE SET NULL,
+  product_id TEXT NOT NULL REFERENCES products(id),
   division_slug TEXT NOT NULL,
   product_name TEXT NOT NULL,
   pipeline_stage TEXT NOT NULL CHECK (
@@ -99,14 +99,14 @@ CREATE TABLE IF NOT EXISTS orders (
   xero_invoice_id TEXT NOT NULL DEFAULT '',
   xero_payload_json JSONB NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
-  archived BOOLEAN NOT NULL DEFAULT FALSE,
+  archived INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS proofs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   version_number INTEGER NOT NULL,
   status TEXT NOT NULL CHECK (
     status IN ('PENDING_REVIEW', 'CHANGES_REQUESTED', 'APPROVED', 'SUPERSEDED')
@@ -116,18 +116,18 @@ CREATE TABLE IF NOT EXISTS proofs (
   design_snapshot_json JSONB NOT NULL,
   customer_feedback TEXT NOT NULL DEFAULT '',
   admin_note TEXT NOT NULL DEFAULT '',
-  created_by_user_id UUID NOT NULL REFERENCES users(id),
+  created_by_user_id TEXT NOT NULL REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(order_id, version_number)
 );
 
 CREATE TABLE IF NOT EXISTS approval_logs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  proof_id UUID NOT NULL REFERENCES proofs(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  proof_id TEXT NOT NULL REFERENCES proofs(id) ON DELETE CASCADE,
   version_number INTEGER NOT NULL,
   action TEXT NOT NULL CHECK (action IN ('APPROVED', 'CHANGES_REQUESTED')),
-  actor_user_id UUID NOT NULL REFERENCES users(id),
+  actor_user_id TEXT NOT NULL REFERENCES users(id),
   actor_name TEXT NOT NULL,
   actor_email TEXT NOT NULL,
   comment TEXT NOT NULL DEFAULT '',
@@ -136,9 +136,9 @@ CREATE TABLE IF NOT EXISTS approval_logs (
 );
 
 CREATE TABLE IF NOT EXISTS print_files (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  proof_id UUID NOT NULL REFERENCES proofs(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  proof_id TEXT NOT NULL REFERENCES proofs(id) ON DELETE CASCADE,
   file_type TEXT NOT NULL CHECK (
     file_type IN ('PDF', 'PNG', 'CSV_ROW_PDF', 'CSV_ROW_PNG', 'BUNDLE_ZIP')
   ),
@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS print_files (
 );
 
 CREATE TABLE IF NOT EXISTS gallery_items (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   division_slug TEXT NOT NULL,
   title TEXT NOT NULL,
   client_label TEXT NOT NULL,
@@ -162,36 +162,46 @@ CREATE TABLE IF NOT EXISTS gallery_items (
   finish_label TEXT NOT NULL,
   dpi_bleed_label TEXT NOT NULL,
   svg_artwork TEXT NOT NULL,
-  featured BOOLEAN NOT NULL DEFAULT TRUE,
+  featured INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS email_logs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   recipient_email TEXT NOT NULL,
   recipient_name TEXT NOT NULL,
   subject TEXT NOT NULL,
   body_text TEXT NOT NULL,
   event_type TEXT NOT NULL,
-  order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
+  order_id TEXT REFERENCES orders(id) ON DELETE SET NULL,
   delivery_status TEXT NOT NULL DEFAULT 'LOGGED',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Row-Level Security (strict customer isolation; admin service role bypasses)
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_stage ON orders(pipeline_stage);
+CREATE INDEX IF NOT EXISTS idx_orders_division ON orders(division_slug);
+CREATE INDEX IF NOT EXISTS idx_proofs_order ON proofs(order_id);
+CREATE INDEX IF NOT EXISTS idx_print_files_order ON print_files(order_id);
+CREATE INDEX IF NOT EXISTS idx_saved_designs_user ON saved_designs(user_id);
+
+-- Row-Level Security (strict customer isolation; server-side postgres / service_role bypasses)
 ALTER TABLE saved_designs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE proofs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE print_files ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS customer_own_designs ON saved_designs;
 CREATE POLICY customer_own_designs ON saved_designs
-  FOR ALL USING (user_id = auth.uid());
+  FOR ALL USING (user_id = auth.uid()::text);
 
+DROP POLICY IF EXISTS customer_own_orders ON orders;
 CREATE POLICY customer_own_orders ON orders
-  FOR SELECT USING (user_id = auth.uid());
+  FOR SELECT USING (user_id = auth.uid()::text);
 
+DROP POLICY IF EXISTS customer_own_proofs ON proofs;
 CREATE POLICY customer_own_proofs ON proofs
   FOR SELECT USING (
-    EXISTS (SELECT 1 FROM orders WHERE orders.id = proofs.order_id AND orders.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM orders WHERE orders.id = proofs.order_id AND orders.user_id = auth.uid()::text)
   );
 -- Note: NO customer SELECT policy on print_files — customers can never read production files.

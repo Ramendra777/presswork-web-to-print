@@ -11,7 +11,7 @@ export default async function StudioPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const products = listProducts(undefined, false);
+  const products = await listProducts(undefined, false);
   const currentUser = await getSessionUserFromCookies();
 
   const productParam = typeof sp.product === "string" ? sp.product : undefined;
@@ -22,15 +22,18 @@ export default async function StudioPage({
   let loadedConfig: ProductConfig | null = null;
 
   if (designId && currentUser) {
-    const db = getDb();
+    const db = await getDb();
     const row =
       currentUser.role === "admin"
-        ? (db
-            .prepare("SELECT * FROM saved_designs WHERE id = ? LIMIT 1")
-            .get(designId) as Record<string, unknown> | undefined)
-        : (db
-            .prepare("SELECT * FROM saved_designs WHERE id = ? AND user_id = ? LIMIT 1")
-            .get(designId, currentUser.id) as Record<string, unknown> | undefined);
+        ? await db.get<Record<string, unknown>>(
+            "SELECT * FROM saved_designs WHERE id = ? LIMIT 1",
+            designId
+          )
+        : await db.get<Record<string, unknown>>(
+            "SELECT * FROM saved_designs WHERE id = ? AND user_id = ? LIMIT 1",
+            designId,
+            currentUser.id
+          );
 
     if (row) {
       loadedConfig = JSON.parse(String(row.config_json));

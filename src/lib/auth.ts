@@ -71,10 +71,11 @@ export async function getSessionUserFromCookies(): Promise<AuthUser | null> {
   const session = await verifySessionToken(token);
   if (!session) return null;
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM users WHERE id = ? AND status = 'ACTIVE' LIMIT 1")
-    .get(session.sub) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const row = await db.get<Record<string, unknown>>(
+    "SELECT * FROM users WHERE id = ? AND status = 'ACTIVE' LIMIT 1",
+    session.sub
+  );
   return row ? mapUserRow(row) : null;
 }
 
@@ -94,9 +95,10 @@ export async function getSessionUserFromRequest(
   const session = await verifySessionToken(token);
   if (!session) return null;
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM users WHERE id = ? AND status = 'ACTIVE' LIMIT 1")
-    .get(session.sub) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const row = await db.get<Record<string, unknown>>(
+    "SELECT * FROM users WHERE id = ? AND status = 'ACTIVE' LIMIT 1",
+    session.sub
+  );
   return row ? mapUserRow(row) : null;
 }

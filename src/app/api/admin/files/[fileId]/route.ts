@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "node:fs";
-import path from "node:path";
 import { getDb } from "@/db";
 import { getSessionUserFromRequest } from "@/lib/auth";
+import { readStorageFile } from "@/lib/storage";
 
 export async function GET(
   req: NextRequest,
@@ -17,15 +16,14 @@ export async function GET(
   }
 
   const { fileId } = await context.params;
-  const db = getDb();
-  const fileRow = db
-    .prepare(
-      `SELECT pf.*, pr.status AS proof_status
-       FROM print_files pf
-       JOIN proofs pr ON pr.id = pf.proof_id
-       WHERE pf.id = ? LIMIT 1`
-    )
-    .get(fileId) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const fileRow = await db.get<Record<string, unknown>>(
+    `SELECT pf.*, pr.status AS proof_status
+     FROM print_files pf
+     JOIN proofs pr ON pr.id = pf.proof_id
+     WHERE pf.id = ? LIMIT 1`,
+    fileId
+  );
 
   if (!fileRow) {
     return NextResponse.json({ error: "Print file not found." }, { status: 404 });
@@ -38,12 +36,14 @@ export async function GET(
     );
   }
 
-  const absPath = path.join(process.cwd(), String(fileRow.relative_path));
-  if (!fs.existsSync(absPath)) {
-    return NextResponse.json({ error: "File missing on disk. Regenerate from order." }, { status: 404 });
+  const buf = await readStorageFile(String(fileRow.relative_path));
+  if (!buf) {
+    return NextResponse.json(
+      { error: "File missing in storage. Regenerate from order." },
+      { status: 404 }
+    );
   }
 
-  const buf = fs.readFileSync(absPath);
   const fileName = String(fileRow.file_name);
   const contentType = fileName.endsWith(".pdf")
     ? "application/pdf"

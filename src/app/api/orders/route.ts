@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   const scope = req.nextUrl.searchParams.get("scope");
   const isAdminView = user.role === "admin" && scope === "admin";
 
@@ -70,90 +70,95 @@ export async function GET(req: NextRequest) {
   }
 
   sql += " ORDER BY o.created_at DESC";
-  const orderRows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+  const orderRows = await db.all<Record<string, unknown>>(sql, ...params);
 
-  const enriched = orderRows.map((o) => {
-    const orderId = String(o.id);
-    const proofs = (
-      db
-        .prepare("SELECT * FROM proofs WHERE order_id = ? ORDER BY version_number DESC")
-        .all(orderId) as Record<string, unknown>[]
-    ).map((p) => ({
-      id: String(p.id),
-      versionNumber: Number(p.version_number),
-      status: String(p.status),
-      previewSvg: String(p.preview_svg),
-      customerFeedback: String(p.customer_feedback),
-      adminNote: String(p.admin_note),
-      createdAt: String(p.created_at),
-    }));
-
-    const approvalLogs = (
-      db
-        .prepare("SELECT * FROM approval_logs WHERE order_id = ? ORDER BY created_at DESC")
-        .all(orderId) as Record<string, unknown>[]
-    ).map((l) => ({
-      id: String(l.id),
-      versionNumber: Number(l.version_number),
-      action: String(l.action),
-      actorName: String(l.actor_name),
-      actorEmail: String(l.actor_email),
-      comment: String(l.comment),
-      createdAt: String(l.created_at),
-    }));
-
-    const latestProof = proofs[0] ?? null;
-    const isProductionUnlocked = latestProof?.status === "APPROVED";
-
-    // Customers NEVER see production print_files records; only admin receives file metadata
-    let printFiles: Array<Record<string, unknown>> = [];
-    if (isAdminView) {
-      printFiles = (
-        db
-          .prepare("SELECT id, file_type, row_index, row_label, file_name, file_size_bytes, dpi, bleed_mm, created_at FROM print_files WHERE order_id = ? ORDER BY file_type ASC, row_index ASC")
-          .all(orderId) as Record<string, unknown>[]
-      ).map((f) => ({
-        id: String(f.id),
-        fileType: String(f.file_type),
-        rowIndex: f.row_index !== null ? Number(f.row_index) : null,
-        rowLabel: String(f.row_label ?? ""),
-        fileName: String(f.file_name),
-        fileSizeBytes: Number(f.file_size_bytes),
-        dpi: Number(f.dpi),
-        bleedMm: Number(f.bleed_mm),
-        createdAt: String(f.created_at),
+  const enriched = await Promise.all(
+    orderRows.map(async (o) => {
+      const orderId = String(o.id);
+      const proofs = (
+        await db.all<Record<string, unknown>>(
+          "SELECT * FROM proofs WHERE order_id = ? ORDER BY version_number DESC",
+          orderId
+        )
+      ).map((p) => ({
+        id: String(p.id),
+        versionNumber: Number(p.version_number),
+        status: String(p.status),
+        previewSvg: String(p.preview_svg),
+        customerFeedback: String(p.customer_feedback),
+        adminNote: String(p.admin_note),
+        createdAt: String(p.created_at),
       }));
-    }
 
-    return {
-      id: orderId,
-      orderNumber: String(o.order_number),
-      productId: String(o.product_id),
-      divisionSlug: String(o.division_slug),
-      productName: String(o.product_name),
-      pipelineStage: String(o.pipeline_stage),
-      config: JSON.parse(String(o.config_json)),
-      pricing: JSON.parse(String(o.pricing_json)),
-      design: JSON.parse(String(o.design_json)),
-      paymentStatus: String(o.payment_status),
-      paymentProvider: String(o.payment_provider),
-      paymentIntentId: String(o.payment_intent_id),
-      xeroInvoiceId: String(o.xero_invoice_id),
-      ...(isAdminView ? { xeroPayload: JSON.parse(String(o.xero_payload_json)) } : {}),
-      notes: String(o.notes),
-      archived: Boolean(o.archived),
-      createdAt: String(o.created_at),
-      updatedAt: String(o.updated_at),
-      customerName: String(o.customer_name),
-      customerEmail: String(o.customer_email),
-      customerCompany: String(o.customer_company),
-      latestProof,
-      proofs,
-      approvalLogs,
-      isProductionUnlocked,
-      ...(isAdminView ? { printFiles } : {}),
-    };
-  });
+      const approvalLogs = (
+        await db.all<Record<string, unknown>>(
+          "SELECT * FROM approval_logs WHERE order_id = ? ORDER BY created_at DESC",
+          orderId
+        )
+      ).map((l) => ({
+        id: String(l.id),
+        versionNumber: Number(l.version_number),
+        action: String(l.action),
+        actorName: String(l.actor_name),
+        actorEmail: String(l.actor_email),
+        comment: String(l.comment),
+        createdAt: String(l.created_at),
+      }));
+
+      const latestProof = proofs[0] ?? null;
+      const isProductionUnlocked = latestProof?.status === "APPROVED";
+
+      // Customers NEVER see production print_files records; only admin receives file metadata
+      let printFiles: Array<Record<string, unknown>> = [];
+      if (isAdminView) {
+        printFiles = (
+          await db.all<Record<string, unknown>>(
+            "SELECT id, file_type, row_index, row_label, file_name, file_size_bytes, dpi, bleed_mm, created_at FROM print_files WHERE order_id = ? ORDER BY file_type ASC, row_index ASC",
+            orderId
+          )
+        ).map((f) => ({
+          id: String(f.id),
+          fileType: String(f.file_type),
+          rowIndex: f.row_index !== null ? Number(f.row_index) : null,
+          rowLabel: String(f.row_label ?? ""),
+          fileName: String(f.file_name),
+          fileSizeBytes: Number(f.file_size_bytes),
+          dpi: Number(f.dpi),
+          bleedMm: Number(f.bleed_mm),
+          createdAt: String(f.created_at),
+        }));
+      }
+
+      return {
+        id: orderId,
+        orderNumber: String(o.order_number),
+        productId: String(o.product_id),
+        divisionSlug: String(o.division_slug),
+        productName: String(o.product_name),
+        pipelineStage: String(o.pipeline_stage),
+        config: JSON.parse(String(o.config_json)),
+        pricing: JSON.parse(String(o.pricing_json)),
+        design: JSON.parse(String(o.design_json)),
+        paymentStatus: String(o.payment_status),
+        paymentProvider: String(o.payment_provider),
+        paymentIntentId: String(o.payment_intent_id),
+        xeroInvoiceId: String(o.xero_invoice_id),
+        ...(isAdminView ? { xeroPayload: JSON.parse(String(o.xero_payload_json)) } : {}),
+        notes: String(o.notes),
+        archived: Boolean(o.archived),
+        createdAt: String(o.created_at),
+        updatedAt: String(o.updated_at),
+        customerName: String(o.customer_name),
+        customerEmail: String(o.customer_email),
+        customerCompany: String(o.customer_company),
+        latestProof,
+        proofs,
+        approvalLogs,
+        isProductionUnlocked,
+        ...(isAdminView ? { printFiles } : {}),
+      };
+    })
+  );
 
   return NextResponse.json({ orders: enriched });
 }
@@ -195,7 +200,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const product = getProductByIdOrSlug(parsed.data.productId);
+    const product = await getProductByIdOrSlug(parsed.data.productId);
     if (!product) {
       return NextResponse.json({ error: "Product not found." }, { status: 404 });
     }
@@ -268,7 +273,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const db = getDb();
+    const db = await getDb();
     const orderId = `ord-${crypto.randomUUID().slice(0, 10)}`;
     const randomNum = 10050 + Math.floor(Math.random() * 89000);
     const orderNumber = `ORD-${randomNum}`;
@@ -292,13 +297,12 @@ export async function POST(req: NextRequest) {
       includeProofGuides: true,
     });
 
-    db.prepare(
+    await db.run(
       `INSERT INTO orders (
         id, order_number, user_id, organization_id, product_id, division_slug, product_name,
         pipeline_stage, config_json, pricing_json, design_json,
         payment_status, payment_provider, payment_intent_id, xero_invoice_id, xero_payload_json, notes, archived
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-    ).run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       orderId,
       orderNumber,
       user.id,
@@ -319,10 +323,9 @@ export async function POST(req: NextRequest) {
     );
 
     const proofId = `prf-${crypto.randomUUID().slice(0, 10)}`;
-    db.prepare(
+    await db.run(
       `INSERT INTO proofs (id, order_id, version_number, status, preview_svg, design_snapshot_json, admin_note, created_by_user_id)
-       VALUES (?, ?, 1, 'PENDING_REVIEW', ?, ?, ?, ?)`
-    ).run(
+       VALUES (?, ?, 1, 'PENDING_REVIEW', ?, ?, ?, ?)`,
       proofId,
       orderId,
       proofSvg,
@@ -338,10 +341,9 @@ export async function POST(req: NextRequest) {
         design: sanitizedDesign,
         includeProofGuides: false,
       });
-      db.prepare(
+      await db.run(
         `INSERT INTO saved_designs (id, user_id, product_id, name, config_json, design_json, readiness_score, thumbnail_svg)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         `dsn-${crypto.randomUUID().slice(0, 10)}`,
         user.id,
         product.id,
